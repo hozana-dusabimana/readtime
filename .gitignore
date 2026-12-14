@@ -3,3 +3,7 @@ config.properties
 .idea/
 .vscode/
 *.iml
+
+# test run artefacts
+__pycache__/
+frontend/.vite/
