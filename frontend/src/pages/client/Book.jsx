@@ -140,7 +140,7 @@ export default function Book() {
                 <div>
                     <section className="card">
                         <div className="section-label" style={{ marginTop: 0 }}><Icon name="building" /> Practice</div>
-                        <select id="b-business" style={{ width: '100%' }} value={String(state.businessId)}
+                        <select id="b-business" aria-label="Practice" style={{ width: '100%' }} value={String(state.businessId)}
                                 onChange={e => { const id = e.target.value; update(() => withBusiness(state, id)); }}>
                             <Options list={state.businesses} valueOf={b => b.id} labelOf={b => b.name} emptyText="No practices yet" />
                         </select>

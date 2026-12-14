@@ -12,7 +12,7 @@
     --purple: #7c3aed;
     --purple-soft: #f3edff;
     --text: #111827;
-    --muted: #6b7280;
+    --muted: #5f6673;   /* was #6b7280: 4.39:1 on --blue-soft, below WCAG AA 4.5:1 (DF-09) */
     --border: #e5e7eb;
     --bg: #f5f7fb;
     --card: #ffffff;
@@ -94,6 +94,11 @@ body.logged-out #app { max-width: 900px; margin: 0 auto; padding-top: 60px; }
     .main { margin-left: 0; }
     .menu-button { display: inline-flex; }
     #app, .topbar { padding-left: 16px; padding-right: 16px; }
+}
+/* Phones: the Kigali clock moves under the title instead of widening the page (DF-08) */
+@media (max-width: 600px) {
+    .topbar { flex-wrap: wrap; }
+    #clock { white-space: normal; max-width: 100%; }
 }
 
 /* ---------------- Cards and grids ---------------- */
