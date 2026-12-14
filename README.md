@@ -45,7 +45,7 @@ cd backend
 .\mvnw.cmd spring-boot:run
 ```
 Wait for `Started ReadyTimeApplication`. (Or build a single runnable jar with `.\mvnw.cmd package`
-and start it with `java -jar targeteadytime-1.0.jar`.)
+and start it with `java -jar target\readytime-1.0.jar`.)
 `mvnw.cmd` is the Maven Wrapper: it downloads Maven by itself, so you do not need to install Maven.
 
 **Terminal 2 — frontend website (React + Vite)**
