@@ -129,7 +129,11 @@ public class AppointmentService {
             throw new AppException(409, "Appointments can only be rescheduled at least "
                     + CANCEL_CUTOFF_HOURS + " hours before they start.");
         }
-        userRepo.lockById(a.providerId());   // same lock as booking
+        User provider = userRepo.lockById(a.providerId());   // same lock as booking
+        // Same rule as book(): no new times while the provider or the business is not taking bookings (DF-03).
+        if (!isProviderBookable(provider)) {
+            throw new AppException(409, "This provider is not taking bookings right now.");
+        }
         Service service = serviceRepo.findById(a.serviceId());
         checkValidSlot(service, startAt);
         LocalDateTime endAt = startAt.plusMinutes(service.durationMinutes());

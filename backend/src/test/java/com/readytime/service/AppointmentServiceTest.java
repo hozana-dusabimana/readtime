@@ -277,6 +277,42 @@ class AppointmentServiceTest {
     }
 
     @Nested
+    @DisplayName("UT-24 reschedule() while the provider is not bookable -> 409 (regression test for DF-03)")
+    class Ut24RescheduleNotBookable {
+
+        final LocalDateTime farStart = LocalDateTime.of(2026, 12, 16, 9, 0);
+
+        @Test
+        @DisplayName("business suspended after the booking -> 409, times not changed")
+        void businessSuspended() {
+            when(appointments.findById(7)).thenReturn(appointment(7, farStart, AppointmentStatus.BOOKED));
+            when(businesses.findById(1)).thenReturn(SUSPENDED_CLINIC);
+            refused(409, "This provider is not taking bookings right now.",
+                    () -> service.reschedule(CLIENT, 7, farStart.plusHours(1)));
+            verify(appointments, never()).updateTimes(anyInt(), any(), any());
+        }
+
+        @Test
+        @DisplayName("provider account disabled after the booking -> 409, times not changed")
+        void providerDisabled() {
+            when(appointments.findById(7)).thenReturn(appointment(7, farStart, AppointmentStatus.BOOKED));
+            when(users.lockById(20)).thenReturn(DISABLED_PROVIDER);
+            refused(409, "This provider is not taking bookings right now.",
+                    () -> service.reschedule(CLIENT, 7, farStart.plusHours(1)));
+            verify(appointments, never()).updateTimes(anyInt(), any(), any());
+        }
+
+        @Test
+        @DisplayName("cancel is still allowed while the business is suspended")
+        void cancelStillAllowed() {
+            when(appointments.findById(7)).thenReturn(appointment(7, farStart, AppointmentStatus.BOOKED));
+            when(businesses.findById(1)).thenReturn(SUSPENDED_CLINIC);
+            service.cancel(CLIENT, 7);
+            verify(appointments).updateStatus(7, AppointmentStatus.CANCELLED);
+        }
+    }
+
+    @Nested
     @DisplayName("UT-23 guard and exception paths (added during execution)")
     class Ut23Guards {
 
