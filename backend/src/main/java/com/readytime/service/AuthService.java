@@ -150,7 +150,7 @@ public class AuthService {
     public void createFirstSystemAdmin(String email, String password) {
         if (!userRepo.existsWithRole(Role.SYSTEM_ADMIN)) {
             createUser("System Admin", email, password, Role.SYSTEM_ADMIN, null);
-            log.info("Created first system admin: {} / {}", email, password);
+            log.info("Created first system admin: {} (password not logged)", email);
         }
     }
 
@@ -171,10 +171,18 @@ public class AuthService {
         if (stored == null || !stored.contains(":")) {
             return false;
         }
-        String[] parts = stored.split(":");
-        byte[] salt = Base64.getDecoder().decode(parts[0]);
-        byte[] expected = Base64.getDecoder().decode(parts[1]);
-        return MessageDigest.isEqual(expected, pbkdf2(password, salt));
+        // A damaged value ("abc:", ":", bad Base64) is a wrong password, not a server error (DF-01).
+        String[] parts = stored.split(":", -1);
+        if (parts.length != 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
+            return false;
+        }
+        try {
+            byte[] salt = Base64.getDecoder().decode(parts[0]);
+            byte[] expected = Base64.getDecoder().decode(parts[1]);
+            return salt.length > 0 && MessageDigest.isEqual(expected, pbkdf2(password, salt));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static byte[] pbkdf2(String password, byte[] salt) {
