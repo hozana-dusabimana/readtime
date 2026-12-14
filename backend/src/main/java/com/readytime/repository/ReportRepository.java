@@ -28,7 +28,7 @@ public class ReportRepository {
     public List<Row> findRows(LocalDateTime from, LocalDateTime to, Integer providerId) {
         String sql = "SELECT a.id, a.start_at, a.end_at, a.status, c.full_name AS client_name, "
                 + "a.provider_id, p.full_name AS provider_name, b.name AS business_name, "
-                + "s.name AS service_name, s.price "
+                + "s.name AS service_name, COALESCE(a.price, s.price) AS price "   // price at booking time (DF-05)
                 + "FROM appointments a "
                 + "JOIN users c ON c.id = a.client_id "
                 + "JOIN users p ON p.id = a.provider_id "

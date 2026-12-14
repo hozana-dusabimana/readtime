@@ -83,3 +83,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 UPDATE users SET role = 'PROVIDER' WHERE role = 'BUSINESS_ADMIN';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('CLIENT', 'PROVIDER', 'SYSTEM_ADMIN'));
+
+-- Upgrade (DF-05): each appointment keeps the price of its service at booking time,
+-- so a later price change does not rewrite the revenue of visits already made.
+-- Older rows have no stored price; they get the current service price once.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS price NUMERIC(10,2);
+UPDATE appointments a SET price = s.price FROM services s WHERE s.id = a.service_id AND a.price IS NULL;

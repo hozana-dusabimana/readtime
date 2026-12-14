@@ -40,8 +40,10 @@ public class AppointmentRepository {
     }
 
     public int insert(int clientId, int providerId, int serviceId, LocalDateTime startAt, LocalDateTime endAt) {
-        return jdbc.queryForObject("INSERT INTO appointments (client_id, provider_id, service_id, start_at, end_at) "
-                + "VALUES (?, ?, ?, ?, ?) RETURNING id", Integer.class, clientId, providerId, serviceId, startAt, endAt);
+        // The service price is copied into the appointment, so reports keep the price agreed at booking (DF-05).
+        return jdbc.queryForObject("INSERT INTO appointments (client_id, provider_id, service_id, start_at, end_at, price) "
+                + "VALUES (?, ?, ?, ?, ?, (SELECT price FROM services WHERE id = ?)) RETURNING id",
+                Integer.class, clientId, providerId, serviceId, startAt, endAt, serviceId);
     }
 
     public Appointment findById(int id) {
