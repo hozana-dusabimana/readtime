@@ -41,9 +41,15 @@ public class Validate {
         return minutes;
     }
 
+    static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
+
     public static BigDecimal price(BigDecimal price) {
         if (price == null || price.signum() < 0) {
             throw new AppException(400, "Price must be 0 or more.");
+        }
+        // services.price is NUMERIC(10,2): anything larger used to reach the database and fail with 500 (DF-04).
+        if (price.compareTo(MAX_PRICE) > 0) {
+            throw new AppException(400, "Price must be 99,999,999.99 or less.");
         }
         return price;
     }

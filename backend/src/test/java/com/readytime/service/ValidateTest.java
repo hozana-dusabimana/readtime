@@ -63,4 +63,12 @@ class ValidateTest {
         assertEquals(BigDecimal.ZERO, Validate.price(BigDecimal.ZERO));
         expect400(() -> Validate.price(null));
     }
+
+    @Test
+    @DisplayName("UT-25 price upper limit = NUMERIC(10,2) maximum: 99,999,999.99 ok, 100,000,000 and 10^12 give 400 (regression test for DF-04)")
+    void priceUpperLimit() {
+        assertEquals(new BigDecimal("99999999.99"), Validate.price(new BigDecimal("99999999.99")));
+        expect400(() -> Validate.price(new BigDecimal("100000000")));
+        expect400(() -> Validate.price(new BigDecimal("1000000000000")));
+    }
 }
