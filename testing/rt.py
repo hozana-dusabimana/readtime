@@ -125,11 +125,13 @@ def iso(d, hhmm):
 
 class Recorder:
     def __init__(self, suite):
-        self.suite = suite
+        # RT_PHASE=regression keeps the after-fix results in their own files (<suite>-regression-results.json)
+        phase = os.environ.get("RT_PHASE")
+        self.suite = f"{suite}-{phase}" if phase else suite
         self.rows = []
         os.makedirs(EVIDENCE, exist_ok=True)
-        self.log = open(os.path.join(EVIDENCE, f"{suite}-log.txt"), "a", encoding="utf-8")
-        self.say(f"=== {suite} run started {now()} (Kigali), API {API}, database {DB}")
+        self.log = open(os.path.join(EVIDENCE, f"{self.suite}-log.txt"), "a", encoding="utf-8")
+        self.say(f"=== {self.suite} run started {now()} (Kigali), API {API}, database {DB}")
 
     def say(self, text):
         print(text)

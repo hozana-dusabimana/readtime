@@ -12,6 +12,11 @@ R = Recorder("functional")
 S = {}  # shared state between tests
 
 
+# Revenue oracle. Before the DF-05 fix appointments had no price column, so only s.price exists.
+PRICE_SQL = "coalesce(a.price, s.price)" if scalar(
+    "SELECT count(*) FROM information_schema.columns WHERE table_name='appointments' AND column_name='price'") == "1" else "s.price"
+
+
 def workday(n):
     """n-th working day (Mon-Fri) after today, n = 1 is the next one."""
     d = today()
@@ -388,14 +393,25 @@ def ft76():
     """A visit is completed at the OLD price (12 000), then the provider changes the price."""
     svc = call("POST", f"/api/providers/{PA}/services", PROV_A, {"name": "Massage 30", "durationMinutes": 30, "price": 12000}).json
     ctok, cu, _ = new_client("Client Ft76")
-    start = now().replace(second=0) - dt.timedelta(days=1, hours=2)
-    aid = ins_appt(cu["id"], PA, svc["id"], start, 30)
+    # Updated after DF-05 was fixed: the visit is BOOKED THROUGH THE API (so the app stores what it stores at
+    # booking time), then moved into the past with SQL so it can be completed (risk R4). The first version
+    # inserted the row with SQL, which bypasses the booking code and so cannot show the fix.
+    day = workday(6)
+    free = call("GET", f"/api/services/{svc['id']}/slots?date={day}", ctok).json
+    aid = call("POST", "/api/appointments", ctok, {"serviceId": svc["id"], "startAt": free[-1]}).json["id"]
+    start = now().replace(second=0, microsecond=0) - dt.timedelta(days=1, hours=2)
+    sql(f"UPDATE appointments SET start_at='{start}', end_at='{start + dt.timedelta(minutes=30)}' WHERE id={aid} RETURNING 1")
     call("POST", f"/api/appointments/{aid}/status", PROV_A, {"status": "COMPLETED"})
     call("PUT", f"/api/services/{svc['id']}", PROV_A, {"name": "Massage 30", "durationMinutes": 30, "price": 18000, "active": True})
     rep = call("GET", f"/api/reports/appointments?from={start.date()}&to={start.date()}", PROV_A).json
     row = [r for r in rep["rows"] if r["id"] == aid]
     price = row[0]["price"] if row else None
-    return price == 12000, f"report price for the visit completed at 12 000 RWF is now {price} RWF"
+    free2 = call("GET", f"/api/services/{svc['id']}/slots?date={day}", ctok).json
+    new_id = call("POST", "/api/appointments", ctok, {"serviceId": svc["id"], "startAt": free2[0]}).json["id"]
+    rep2 = call("GET", f"/api/reports/appointments?from={day}&to={day}", PROV_A).json
+    new_price = next((r["price"] for r in rep2["rows"] if r["id"] == new_id), None)
+    return price == 12000 and new_price == 18000, \
+        f"report price for the visit completed at 12 000 RWF is now {price} RWF; a booking made after the change shows {new_price} RWF"
 R.run("FT-76", "FR4.2, FR10.1", "Error guessing (added): report revenue of a visit completed BEFORE a price change",
       "Revenue keeps the price of the visit (12 000); only new bookings use the new price (SRS 4.4.2(3))", ft76)
 
@@ -752,7 +768,8 @@ def ft63():
     frm, to = today() - dt.timedelta(days=29), today()
     rep = call("GET", f"/api/reports/appointments?from={frm}&to={to}", ADMIN).json
     db = {r[0]: int(r[1]) for r in sql(f"SELECT status, count(*) FROM appointments WHERE start_at >= '{frm}' AND start_at < '{to + dt.timedelta(days=1)}' GROUP BY status")}
-    rev = float(scalar(f"SELECT coalesce(sum(s.price),0) FROM appointments a JOIN services s ON s.id=a.service_id WHERE a.status='COMPLETED' AND a.start_at >= '{frm}' AND a.start_at < '{to + dt.timedelta(days=1)}'"))
+    # oracle updated with the DF-05 fix: a completed visit is worth the price stored at booking (s.price for older rows)
+    rev = float(scalar(f"SELECT coalesce(sum({PRICE_SQL}),0) FROM appointments a JOIN services s ON s.id=a.service_id WHERE a.status='COMPLETED' AND a.start_at >= '{frm}' AND a.start_at < '{to + dt.timedelta(days=1)}'"))
     t = rep["totals"]
     att = t["completed"] + t["noShow"]
     rate = round(t["noShow"] * 100 / att, 1) if att else 0

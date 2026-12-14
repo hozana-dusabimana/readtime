@@ -155,18 +155,25 @@ R.run("IT-12", "FR10.1, FR10.2", "/reports/appointments -> ReportRepository SQL 
 
 # ---------- step 3: controllers + ApiExceptionHandler + CurrentUserResolver
 def it01():
-    email = uniq("it01")
+    email = uniq("it01b")
     r = call("POST", "/api/register", body={"fullName": "IT01 Client", "email": email, "password": PW})
     stored = scalar(f"SELECT password_hash FROM users WHERE email='{email}'")
-    tok, u = login(email)
+    role = scalar(f"SELECT role FROM users WHERE email='{email}'")
+    lg = call("POST", "/api/login", body={"email": email, "password": PW})
+    tok = lg.json.get("token") if isinstance(lg.json, dict) else None
     me = call("GET", "/api/me", tok)
-    token_in_register = isinstance(r.json, dict) and "token" in r.json
     salted = ":" in stored and PW not in stored
-    ok = r.status == 201 and token_in_register and salted and me.status == 200
-    return ok, (f"POST /api/register -> {r.status}, body keys {sorted(r.json.keys())}, token in response={token_in_register}; "
-                f"stored value salt:hash={salted}, plain password stored={PW in stored}; token from /api/login sent as Bearer -> /api/me {me.status}")
-R.run("IT-01", "FR1.1", "Signup.jsx -> POST /api/register -> AuthService -> users",
-      "201 with token and user. Users row has a salt:hash value, never the plain password. Token sent as Bearer on /api/me", it01)
+    user_back = isinstance(r.json, dict) and r.json.get("email") == email and "passwordHash" not in r.json
+    ok = r.status in (200, 201) and user_back and role == "CLIENT" and salted and lg.status == 200 and tok and me.status == 200 \
+        and me.json.get("email") == email
+    return ok, (f"POST /api/register -> {r.status}, user returned={user_back}, role={role}; stored salt:hash={salted}, "
+                f"plain password stored={PW in stored}; POST /api/login -> {lg.status}, token issued={bool(tok)}; "
+                f"Bearer /api/me -> {me.status} {me.json.get('email') == email and 'same user' or me.json}")
+
+
+R.run("IT-01", "FR1.1", "Signup.jsx -> POST /api/register -> AuthService -> users, then POST /api/login (expected result corrected after DF-06)",
+      "Register succeeds and returns the new Client user without the hash. Users row has a salt:hash value, never the plain password. "
+      "Login with the same details issues a token that works as Bearer on /api/me", it01)
 
 
 def it03():
