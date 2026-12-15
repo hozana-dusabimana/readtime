@@ -519,7 +519,13 @@ R.run("FT-39", "FR6.2", "Choose a weekday, then today", "No 12:00 to 13:00 slots
 
 
 def ft40():
+    # Corrected 2026-12-15: the first version always used the NEXT Monday. When the suite runs on a Tuesday,
+    # FT-30 books 08:00-09:00 on that same Monday (workday(4)), so 08:00 and 08:45 were correctly hidden and
+    # FT-40 failed on its own test data. FT-40 now uses the first Monday in the 30-day window with no bookings
+    # for this provider, so the check is about slot stepping (A1, A2) only.
     mon = next_weekday(1)
+    while scalar(f"SELECT count(*) FROM appointments WHERE provider_id={PA} AND status='BOOKED' AND start_at::date='{mon}'") != "0":
+        mon += dt.timedelta(days=7)
     morning = [x[11:16] for x in slots(S["svc45"], mon) if x[11:16] < "12:00"]
     return morning == ["08:00", "08:45", "09:30", "10:15", "11:00"], f"{mon} morning: {morning}"
 R.run("FT-40", "FR6.2", "45-min service, Monday 08:00 to 12:00 morning", "08:00, 08:45, 09:30, 10:15, 11:00 and no 11:45 (A1, A2)", ft40)
