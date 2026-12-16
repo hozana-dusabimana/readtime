@@ -1,23 +1,72 @@
 """Overall system tests ST-01 to ST-17 (testing plan section 7.3) on the integrated build.
 Journeys run in real installed browsers (Chrome / Edge) through Playwright; measurements with Python.
 Usage: python -I system_tests.py [ST-01 ST-02 ...]
+Needs: the backend on RT_API (default http://localhost:8080) using the database RT_DB, psql, and for the
+browser journeys the frontend on http://localhost:5500. Start them with scripts\fresh_test_run.ps1.
 """
-import sys, os, re, time, threading, statistics, datetime as dt
+import sys, os, re, time, threading, statistics, subprocess, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
-sys.path.insert(0, os.path.dirname(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from rt import *  # noqa
+import requests
 from playwright.sync_api import sync_playwright
 
 WEB = "http://localhost:5500"
+ONLY = {a.upper() for a in sys.argv[1:]}
+KNOWN = {"ST-01", "ST-02", "ST-03", "ST-04", "ST-05", "ST-06", "ST-07", "ST-08", "ST-09", "ST-10", "ST-11", "ST-12",
+         "ST-13", "ST-16", "ST-17"}
+NO_BROWSER = {"ST-06", "ST-08", "ST-10", "ST-12", "ST-13", "ST-16", "ST-17"}   # these never open a browser
+
+
+def preflight():
+    """Checks everything the tests need before anything is recorded; stops with a clear message instead of a traceback."""
+    problems = []
+    unknown = sorted(ONLY - KNOWN)
+    if unknown:
+        problems.append(f"Unknown test ID(s): {', '.join(unknown)}. Valid: {', '.join(sorted(KNOWN))}. "
+                        "(ST-14 is in recovery_tests.py and ST-15 in accessibility_tests.py.)")
+    try:
+        requests.get(f"{API}/api/me", timeout=5)
+    except requests.exceptions.RequestException:
+        problems.append(f"The backend is not running at {API}. From the ReadyTime folder run "
+                        ".\\scripts\\fresh_test_run.ps1 -Suite integration and keep the BACKEND window open.")
+    try:
+        scalar("SELECT 1")
+    except FileNotFoundError:
+        problems.append("psql was not found. Add the PostgreSQL bin folder (with psql.exe) to PATH.")
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"Cannot open the database '{DB}' with psql: {str(e).splitlines()[0] if str(e) else e}. "
+                        "Set RT_DB to the database the backend uses (fresh_test_run.ps1 uses readytime_test).")
+    if not problems:
+        wrong_db = check_same_database()
+        if wrong_db:
+            problems.append(wrong_db[0].upper() + wrong_db[1:])
+    needs_browser = not ONLY or bool(ONLY - NO_BROWSER)
+    if needs_browser:
+        try:
+            requests.get(WEB, timeout=5)
+        except requests.exceptions.RequestException:
+            problems.append(f"The frontend is not running at {WEB} (needed by the browser journeys). "
+                            "In ReadyTime\\frontend run: npm run dev")
+    if problems:
+        print("\nCannot start the system tests:")
+        for p in problems:
+            print("  - " + p)
+        print("Nothing was run or recorded.\n")
+        sys.exit(2)
+
+
+preflight()
 SHOTS = os.path.join(EVIDENCE, "screenshots")
 os.makedirs(SHOTS, exist_ok=True)
 R = Recorder("system")
-BUILD = os.popen('git -C .. rev-parse --short HEAD').read().strip()
+# the hash is read from this script's own repository, whatever folder the script is started from
+BUILD = subprocess.run(["git", "-C", HERE, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip() or "unknown"
 R.say(f"build under test: {BUILD}")
 ADMIN, ADMIN_U = login(*DEMO["admin"])
 PROV_A, PA_U = login(*DEMO["provider"])
 PA = PA_U["id"]
-ONLY = set(sys.argv[1:])
 STATE = {}
 
 
@@ -58,7 +107,9 @@ PW_ = PW    # test account password from rt.py
 
 
 def browser(channel):
-    return PWR.chromium.launch(channel=channel)
+    # RT_HEADED=1 shows the browser window; RT_SLOWMO=<ms> waits between actions so you can follow them
+    return PWR.chromium.launch(channel=channel, headless=os.environ.get("RT_HEADED") != "1",
+                               slow_mo=int(os.environ.get("RT_SLOWMO", "0")))
 
 
 def page(b, width=1366):
@@ -242,7 +293,7 @@ def st04(ev):
 @test("ST-05", "FR2.3, FR6", "Suspend a business with bookings, client tries to book, reactivate", "Edge, Business B (Kigali Smile Dental Care)",
       "Hidden and refused while suspended, old bookings kept, normal after")
 def st05(ev):
-    biz = int(scalar("SELECT id FROM businesses WHERE name='Kigali Smile Dental Care'"))
+    biz = ensure_business_b()
     svc = int(scalar(f"SELECT s.id FROM services s JOIN users u ON u.id=s.provider_id WHERE u.business_id={biz} AND s.active LIMIT 1"))
     booked_before = int(scalar(f"SELECT count(*) FROM appointments a JOIN users u ON u.id=a.provider_id WHERE u.business_id={biz} AND a.status='BOOKED'"))
     b = browser("msedge"); p = page(b); do_login(p, *DEMO["admin"])
@@ -442,7 +493,14 @@ def st16(ev):
 @test("ST-17", "Security (logs)", "Inspect the backend console log after the first start (added during execution)", "backend log of build under test",
       "No password appears in the log")
 def st17(ev):
-    log = open(os.path.join(EVIDENCE, "logs", f"backend-build-{BUILD}.log"), encoding="utf-8", errors="ignore").read()
+    path = os.path.join(EVIDENCE, "logs", f"backend-build-{BUILD}.log")
+    if not os.path.exists(path):
+        return False, (f"not executed: backend log {path} not found. Start the backend with "
+                       "scripts\\fresh_test_run.ps1, which saves this log, then run ST-17 again."), "BLOCKED"
+    raw = open(path, "rb").read()
+    # PowerShell's Tee-Object writes UTF-16; decode by BOM so a password can never be missed because of the encoding
+    enc = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    log = raw.decode(enc, errors="ignore")
     found = [w for w in ("Admin@1234",) if w in log]
     line = next((l for l in log.splitlines() if "Created first system admin" in l), "")
     ev.append(f"logs/backend-build-{BUILD}.log")

@@ -103,6 +103,28 @@ def new_client(name="Test Client"):
     return tok, user, email
 
 
+def check_same_database():
+    """Returns None if the backend at API writes to database DB, else a message saying what is wrong.
+    Tests that change data directly in SQL (e.g. expire a session) give false FAILs when the backend
+    was started on another database (for example with run.ps1, which uses the normal 'readytime')."""
+    try:
+        email = uniq("dbcheck")
+        r = requests.post(API + "/api/register", json={"fullName": "DB check", "email": email, "password": PW}, timeout=10)
+    except requests.RequestException:
+        return f"backend not reachable at {API} - start it with .\\scripts\\fresh_test_run.ps1"
+    if r.status_code != 200:
+        return f"could not register a check user on the backend (HTTP {r.status_code})"
+    try:
+        found = scalar(f"SELECT count(*) FROM users WHERE email='{email}'")
+    except (RuntimeError, FileNotFoundError) as e:
+        return f"cannot query database '{DB}' with psql: {e}"
+    if found != "1":
+        return (f"the backend is NOT using database '{DB}' (RT_DB). It was probably started with run.ps1 "
+                f"(normal 'readytime' database). Close that backend window and run "
+                f".\\scripts\\fresh_test_run.ps1, or set RT_DB to the backend's database.")
+    return None
+
+
 def now():
     return dt.datetime.now(KIGALI).replace(tzinfo=None, microsecond=0)
 
@@ -163,3 +185,35 @@ class Recorder:
         p = sum(r["status"] == "PASS" for r in self.rows)
         f = sum(r["status"] == "FAIL" for r in self.rows)
         self.say(f"=== {self.suite}: {len(self.rows)} checks, {p} PASS, {f} FAIL")
+
+
+def weekdays_ahead(n):
+    """The date n working days (Mon-Fri) after today."""
+    d = today()
+    while n:
+        d += dt.timedelta(days=1)
+        n -= d.isoweekday() <= 5
+    return d
+
+
+def ensure_business_b():
+    """Precondition shared by ST-05 and UI-FT50: Business B (Kigali Smile Dental Care) with a provider, hours Mon-Fri
+    09-17, the 'Dental Check' service and at least one Booked visit. functional_tests.py normally creates it
+    (FT-15, FT-17, FT-19); when another suite runs on its own fresh database it is created here the same way."""
+    admin = login(*DEMO["admin"])[0]
+    biz = scalar("SELECT id FROM businesses WHERE name='Kigali Smile Dental Care'")
+    if biz is None:
+        biz = call("POST", "/api/admin/businesses", admin, {"name": "Kigali Smile Dental Care", "address": "KN 5 Rd, Kiyovu"}).json["id"]
+        email = uniq("providerb")
+        call("POST", f"/api/admin/businesses/{biz}/providers", admin, {"fullName": "Dr. Diane Provider", "email": email, "password": PW})
+        ptok, pu = login(email)
+        call("PUT", f"/api/providers/{pu['id']}/hours", ptok,
+             {"hours": [{"dayOfWeek": d, "startTime": "09:00", "endTime": "17:00"} for d in range(1, 6)]})
+        call("POST", f"/api/providers/{pu['id']}/services", ptok, {"name": "Dental Check", "durationMinutes": 30, "price": 8000})
+    biz = int(biz)
+    call("POST", f"/api/admin/businesses/{biz}/active", admin, {"active": True})   # a stopped earlier run may have left it suspended
+    booked = int(scalar(f"SELECT count(*) FROM appointments a JOIN users u ON u.id=a.provider_id WHERE u.business_id={biz} AND a.status='BOOKED'"))
+    if booked == 0:
+        svc = int(scalar(f"SELECT s.id FROM services s JOIN users u ON u.id=s.provider_id WHERE u.business_id={biz} AND s.active LIMIT 1"))
+        call("POST", "/api/appointments", new_client("ST05 existing booking")[0], {"serviceId": svc, "startAt": iso(weekdays_ahead(12), "10:00")})
+    return biz

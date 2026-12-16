@@ -10,6 +10,10 @@ from playwright.sync_api import sync_playwright, expect
 WEB = os.environ.get("RT_WEB", "http://localhost:5500")
 SHOTS = os.path.join(EVIDENCE, "screenshots")
 os.makedirs(SHOTS, exist_ok=True)
+_problem = check_same_database()   # stop before any result is recorded if the setup is wrong
+if _problem:
+    print("Cannot run the UI tests: " + _problem)
+    sys.exit(2)
 R = Recorder("ui")
 R.say(f"build under test: {os.popen('git -C .. rev-parse --short HEAD').read().strip()}")
 ADMIN, ADMIN_U = login(*DEMO["admin"])
@@ -35,7 +39,9 @@ def shot(page, name):
 
 class UI:
     def __init__(self, pw):
-        self.browser = pw.chromium.launch(channel=CHANNEL) if CHANNEL else pw.chromium.launch()
+        # RT_HEADED=1 shows the browser window; RT_SLOWMO=<ms> waits between actions so you can follow them
+        opts = dict(headless=os.environ.get("RT_HEADED") != "1", slow_mo=int(os.environ.get("RT_SLOWMO", "0")))
+        self.browser = pw.chromium.launch(channel=CHANNEL, **opts) if CHANNEL else pw.chromium.launch(**opts)
 
     def page(self):
         ctx = self.browser.new_context(viewport={"width": WIDTH, "height": 768}, accept_downloads=True,
@@ -361,6 +367,7 @@ def ui_it04(ui, ev):
 @T("FT-50", "FR7.1", "UI: client opens My Appointments with an appointment starting in about 90 minutes",
    "Buttons disabled, 'less than 2 hours' shown")
 def ui_ft50(ui, ev):
+    ensure_business_b()   # normally made by the functional suite; created here when the UI suite runs on its own
     tok, u, email = new_client("Cutoff Ui")
     start = now().replace(second=0) + dt.timedelta(minutes=95)
     # provider B (Kigali Smile Dental Care) so the row cannot collide with Provider A's FT-50 test data
@@ -391,8 +398,13 @@ def ui_ft51(ui, ev):
 @T("FT-58", "FR8.2", "UI: Moderation tabs Flagged, Blocked, All and search by name",
    "Each filter lists the right clients with count and status")
 def ui_ft58(ui, ev):
+    # precondition: at least one blocked (so also flagged) client named "Client D". The functional suite unblocks its
+    # Client D in FT-59, so when there is none (UI suite alone, or after FT-59) one is prepared here in SQL.
+    if int(scalar("SELECT count(*) FROM users WHERE role='CLIENT' AND blocked")) == 0:
+        _, cd, _ = new_client("Client D (moderation UI)")
+        sql(f"UPDATE users SET no_show_count=3, blocked=true WHERE id={cd['id']} RETURNING 1")
     p = ui.login(*DEMO["admin"]); p.goto(f"{WEB}/#/moderation"); p.wait_for_selector("[data-tab='FLAGGED']")
-    rows = lambda: p.locator("table tr").count() - 1
+    rows = lambda: max(p.locator("table tr").count() - 1, 0)   # an empty tab shows a message, no table = 0 rows
     res = {}
     for t in ("FLAGGED", "BLOCKED", "ALL"):
         p.click(f"[data-tab='{t}']"); p.wait_for_timeout(300); res[t] = rows()
