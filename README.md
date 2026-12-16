@@ -227,52 +227,13 @@ Error answers look like `{"error": "This time slot is already booked."}` with st
 
 ## 9. Testing
 
-### Unit tests and coverage (JUnit 5 + JaCoCo)
+Unit tests (JUnit 5) are in `backend/src/test/java/com/readytime/service/`; the black-box test scripts
+(Python `requests` + Playwright) are in `testing/`.
 
 ```
-cd backend
-.\mvnw.cmd test
+cd backend; .\mvnw.cmd test                          (unit tests; coverage report in backend/target/site/jacoco/index.html)
+.\scripts\fresh_test_run.ps1 -Suite functional      (from the project folder; or integration, ui, system)
 ```
-The tests are in `backend/src/test/java/com/readytime/service/` (Validate, SlotCalculator, AppointmentService,
-AuthService, Catalog, Report and access checks). They do not need the database. The coverage report is written to
-`backend/target/site/jacoco/index.html`.
-
-### Black-box tests (functional, integration, UI, system)
-
-The scripts in `testing/` call the running API with Python `requests` and drive the React screens with Playwright.
-Install their tools once:
-```
-py -m pip install requests playwright
-py -m playwright install chromium
-```
-
-| Script | What it tests |
-|---|---|
-| `functional_tests.py` | FT-01 to FT-76 through the REST API |
-| `integration_tests.py` | IT-01 to IT-14: repositories + PostgreSQL → services → controllers → HTTP/CORS |
-| `ui_tests.py` | the screen parts of the functional and integration tests, with screenshots |
-| `system_tests.py` | ST-01 to ST-17: full user journeys in Chrome / Edge, plus performance and security checks |
-| `accessibility_tests.py` | ST-15: keyboard-only booking and Lighthouse accessibility score |
-| `recovery_tests.py` | IT-13 and ST-14: backend stopped and restarted during use |
-
-The tests book fixed time slots, so each run needs an **empty** database. A second run on the same data fails with
-"already booked". The easiest way is the helper script, which recreates the test database `readytime_test`
-(your normal `readytime` database is never touched), starts the backend (and the frontend when needed) and runs a suite:
-```
-.\scripts\fresh_test_run.ps1 -Suite functional     (or integration, ui, system)
-.\scripts\stop.ps1                                  (stop everything afterwards)
-```
-To watch the browser tests run slowly in Chrome: `.\scripts\watch_browser_tests.ps1`.
-
-Single tests can be chosen by ID, for example `py ui_tests.py FT-01 IT-03` or `py system_tests.py ST-01 ST-08`
-(run from `testing/`). Settings come from environment variables: `RT_API` (default http://localhost:8080),
-`RT_DB` (default `readytime_test`) and `RT_EVIDENCE` (folder for the result logs, screenshots and JSON results).
-
-### Defects found and fixed
-
-The first test run logged DF-01 to DF-09. DF-06 was later rejected (the expected result in the test plan was wrong,
-not ReadyTime). The other eight were fixed, each in its own commit: password checks and admin-password logging in
-`AuthService` (DF-01, DF-02), reschedule while the provider or business is not bookable (DF-03), an upper limit for
-service prices (DF-04), the price kept per appointment for reports (DF-05), expired sessions in
-`frontend/src/api.js` (DF-07), and narrow screens and accessibility on the Book page (DF-08, DF-09).
-After the fixes, the unit suite (49 tests) and the full regression run (125 checks) passed.
+The black-box tests need an empty database, so `fresh_test_run.ps1` recreates the test database `readytime_test`
+before each run (your `readytime` database is not touched). Install the Python tools once with
+`py -m pip install requests playwright` and `py -m playwright install chromium`.
