@@ -1,4 +1,5 @@
 """Browser tests through the React interface (Playwright, Chromium 1366x768), with screenshots.
+Usage: py ui_tests.py [FT-01 IT-03 ...]   (no IDs = all browser tests; ft01 / ui_ft01 also accepted)
 Covers the UI parts of functional tests, the screen side of IT-03/IT-04/IT-12.
 Screenshots: evidence/screenshots/EV-<test>-<n>.png
 """
@@ -10,6 +11,27 @@ from playwright.sync_api import sync_playwright, expect
 WEB = os.environ.get("RT_WEB", "http://localhost:5500")
 SHOTS = os.path.join(EVIDENCE, "screenshots")
 os.makedirs(SHOTS, exist_ok=True)
+
+
+def wanted_tests(args):
+    """Turns what was typed (FT-01, ft01 or ui_ft01) into test function names. Unknown names stop the run
+    before anything is recorded, so a typo never gives an empty '0 checks' run."""
+    known = re.findall(r"^def (ui_\w+)\(ui, ev\)", open(__file__, encoding="utf-8").read(), re.M)
+    chosen, unknown = set(), []
+    for a in args:
+        name = a.strip().lower().replace("-", "")
+        name = name if name.startswith("ui_") else "ui_" + name
+        (chosen.add(name) if name in known else unknown.append(a))
+    if unknown:
+        ids = ", ".join(sorted(k[3:5].upper() + "-" + k[5:] for k in known))
+        print(f"No browser test for: {', '.join(unknown)}. Nothing was run or recorded.")
+        print(f"Browser tests available: {ids}")
+        print("Type the ID as in the report, e.g.  py ui_tests.py FT-01 IT-03  (ft01 and ui_ft01 also work).")
+        sys.exit(2)
+    return chosen
+
+
+ONLY = wanted_tests(sys.argv[1:])
 _problem = check_same_database()   # stop before any result is recorded if the setup is wrong
 if _problem:
     print("Cannot run the UI tests: " + _problem)
@@ -591,11 +613,10 @@ def ui_it03(ui, ev):
 
 
 if __name__ == "__main__":
-    only = set(sys.argv[1:])
     with sync_playwright() as pw:
         ui = UI(pw)
         for t in TESTS:
-            if not only or t.__name__ in only:
+            if not ONLY or t.__name__ in ONLY:
                 t(ui)
         ui.browser.close()
     R.save()
