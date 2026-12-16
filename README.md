@@ -1,5 +1,12 @@
 # ReadyTime — Smart Appointment Booking and Scheduling System
 
+Repository: **https://github.com/hozana-dusabimana/readytime**
+
+ReadyTime lets clients book appointments with service providers in real free time slots. Providers manage
+their services, working hours and attendance, and a system admin manages businesses, accounts and
+no-show blocking. The repository also holds the unit tests and the black-box test scripts used for the
+SENG 8325 software testing report (see section 9).
+
 The project has two separate parts:
 
 | Folder | What it is | Runs on |
@@ -13,6 +20,12 @@ Browser ──► frontend (React) ──fetch, JSON──► backend API (Sprin
 
 ## 1. One-time setup
 
+0. Get the code:
+   ```
+   git clone https://github.com/hozana-dusabimana/readytime.git
+   cd readytime
+   ```
+   Needed: Java 24+, Node.js, PostgreSQL. For the test scripts also Python 3.12+.
 1. PostgreSQL must be running. Create the database once:
    ```
    psql -U postgres -h localhost -c "CREATE DATABASE readytime;"
@@ -126,6 +139,9 @@ frontend/                        ALL screens and design live here (the backend h
       system-admin/    Overview, Moderation, Businesses, Users
     components/                  reusable parts used by several pages
       Modal, Message, AppointmentActions, AppointmentsTable, ServicesManager, HoursEditor, Icon, ...
+backend/src/test/java/com/readytime/service/   JUnit 5 unit tests (see section 9)
+testing/                         black-box test scripts in Python (requests + Playwright), see section 9
+scripts/                         helper scripts: fresh_test_run.ps1, watch_browser_tests.ps1, stop.ps1
 ```
 
 **Public pages (top menu, before login):** Home (`#/`), How it works (`#/how-it-works`),
@@ -209,14 +225,54 @@ All requests except register/login need the header `Authorization: Bearer <token
 Error answers look like `{"error": "This time slot is already booked."}` with status
 400 (bad input), 401 (not logged in), 403 (not allowed), 404 (not found) or 409 (rule broken).
 
+## 9. Testing
 
-### run hint
-How to use it
-From the project folder:
+### Unit tests and coverage (JUnit 5 + JaCoCo)
 
+```
+cd backend
+.\mvnw.cmd test
+```
+The tests are in `backend/src/test/java/com/readytime/service/` (Validate, SlotCalculator, AppointmentService,
+AuthService, Catalog, Report and access checks). They do not need the database. The coverage report is written to
+`backend/target/site/jacoco/index.html`.
 
-.\run.ps1
-If Windows says "running scripts is disabled", use:
+### Black-box tests (functional, integration, UI, system)
 
+The scripts in `testing/` call the running API with Python `requests` and drive the React screens with Playwright.
+Install their tools once:
+```
+py -m pip install requests playwright
+py -m playwright install chromium
+```
 
-powershell -ExecutionPolicy Bypass -File .\run.ps1
+| Script | What it tests |
+|---|---|
+| `functional_tests.py` | FT-01 to FT-76 through the REST API |
+| `integration_tests.py` | IT-01 to IT-14: repositories + PostgreSQL → services → controllers → HTTP/CORS |
+| `ui_tests.py` | the screen parts of the functional and integration tests, with screenshots |
+| `system_tests.py` | ST-01 to ST-17: full user journeys in Chrome / Edge, plus performance and security checks |
+| `accessibility_tests.py` | ST-15: keyboard-only booking and Lighthouse accessibility score |
+| `recovery_tests.py` | IT-13 and ST-14: backend stopped and restarted during use |
+
+The tests book fixed time slots, so each run needs an **empty** database. A second run on the same data fails with
+"already booked". The easiest way is the helper script, which recreates the test database `readytime_test`
+(your normal `readytime` database is never touched), starts the backend (and the frontend when needed) and runs a suite:
+```
+.\scripts\fresh_test_run.ps1 -Suite functional     (or integration, ui, system)
+.\scripts\stop.ps1                                  (stop everything afterwards)
+```
+To watch the browser tests run slowly in Chrome: `.\scripts\watch_browser_tests.ps1`.
+
+Single tests can be chosen by ID, for example `py ui_tests.py FT-01 IT-03` or `py system_tests.py ST-01 ST-08`
+(run from `testing/`). Settings come from environment variables: `RT_API` (default http://localhost:8080),
+`RT_DB` (default `readytime_test`) and `RT_EVIDENCE` (folder for the result logs, screenshots and JSON results).
+
+### Defects found and fixed
+
+The first test run logged DF-01 to DF-09. DF-06 was later rejected (the expected result in the test plan was wrong,
+not ReadyTime). The other eight were fixed, each in its own commit: password checks and admin-password logging in
+`AuthService` (DF-01, DF-02), reschedule while the provider or business is not bookable (DF-03), an upper limit for
+service prices (DF-04), the price kept per appointment for reports (DF-05), expired sessions in
+`frontend/src/api.js` (DF-07), and narrow screens and accessibility on the Book page (DF-08, DF-09).
+After the fixes, the unit suite (49 tests) and the full regression run (125 checks) passed.
